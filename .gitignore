@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# 运行日志与临时文件
+data/*.log
+data/*.tmp
+data/.daily.lock/
+data/snapshots/*.tmp
+
+# 本地全量明细(体积大; 每日精简快照 snapshots/*.json.gz 已含同等分析字段, 不入库)
+data/games_history.jsonl
+data/open_games_history.jsonl
+
+# 本地预览产物(发布页在 docs/index.html)
+reports/dashboard.html

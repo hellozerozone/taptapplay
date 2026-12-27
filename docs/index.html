@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TapPlay 热度追踪</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff;
+  --ink-1: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --baseline: #c2c2c2; --border: rgba(11,11,11,.10);
+  --s1: #257de0; --s2: #f47230;
+  --seq-track: #cce3fd;
+  --up: #006c10; --down: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919;
+    --ink-1: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --baseline: #474747; --border: rgba(255,255,255,.10);
+    --s1: #338ced; --s2: #e76624;
+    --seq-track: #0e3d7e;
+    --up: #53c556; --down: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919;
+  --ink-1: #efefef; --ink-2: #9c9c9c;
+  --grid: #303030; --baseline: #474747; --border: rgba(255,255,255,.10);
+  --s1: #338ced; --s2: #e76624;
+  --seq-track: #0e3d7e;
+  --up: #53c556; --down: #eb6263;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink-1);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
+header.top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+h1 { font-size: 20px; font-weight: 650; margin: 0; }
+.meta { color: var(--ink-2); font-size: 12.5px; }
+.theme-btn {
+  margin-left: auto; font: inherit; font-size: 12.5px; color: var(--ink-2);
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 10px; cursor: pointer;
+}
+.note {
+  font-size: 12.5px; color: var(--ink-2); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 10px 0 18px;
+}
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+}
+.tile .label { font-size: 12.5px; color: var(--ink-2); }
+.tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+.tile .delta { font-size: 12px; margin-top: 2px; color: var(--ink-2); }
+.tile .delta .up { color: var(--up); font-weight: 600; }
+.tile .delta .down { color: var(--down); font-weight: 600; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+.card {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+  padding: 14px 16px 12px; margin-bottom: 14px; min-width: 0;
+}
+.card h2 { font-size: 14.5px; font-weight: 600; margin: 0 0 2px; }
+.card .sub { font-size: 12px; color: var(--ink-2); margin-bottom: 8px; }
+.card-head { display: flex; align-items: baseline; gap: 8px; }
+.sec { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 26px 2px 10px; }
+.sec h2 { font-size: 16px; font-weight: 650; margin: 0; }
+.sec span { font-size: 12px; color: var(--ink-2); }
+.view-btn {
+  margin-left: auto; font: inherit; font-size: 11.5px; color: var(--ink-2);
+  background: none; border: 1px solid var(--border); border-radius: 7px;
+  padding: 2px 8px; cursor: pointer; flex: none;
+}
+.view-btn:hover { color: var(--ink-1); }
+svg text { font: 11px system-ui, -apple-system, sans-serif; }
+.axis-t { fill: var(--ink-2); }
+.dlabel { fill: var(--ink-1); font-weight: 600; }
+.grid-l { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
+.base-l { stroke: var(--baseline); stroke-width: 1; shape-rendering: crispEdges; }
+.hit { fill: transparent; }
+.mark { transition: filter .08s ease; }
+.mark.hot { filter: brightness(1.12); }
+:root[data-theme="dark"] .mark.hot, .dark-mode .mark.hot { filter: brightness(1.3); }
+.empty { color: var(--ink-2); font-size: 13px; padding: 34px 0; text-align: center; }
+/* 表格 */
+table.tv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.tv th { text-align: left; color: var(--ink-2); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+table.tv td { padding: 6px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+table.tv td.num, table.tv th.num { text-align: right; }
+.chip {
+  display: inline-block; font-size: 11px; border: 1px solid var(--border); border-radius: 20px;
+  padding: 0 7px; line-height: 17px; color: var(--ink-2); margin-right: 4px; white-space: nowrap;
+}
+.chip.strong { color: var(--ink-1); font-weight: 600; }
+.lg { display: inline-flex; align-items: center; gap: 5px; }
+.lg .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+/* meter list */
+.mrow { display: grid; grid-template-columns: 200px 1fr 46px; gap: 10px; align-items: center; padding: 5px 0; }
+.mrow .mname { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrow .mname small { color: var(--ink-2); }
+.meter { height: 10px; background: var(--seq-track); border-radius: 5px; overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--s1); border-radius: 0 5px 5px 0; }
+.mrow .mval { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 12.5px; }
+@media (max-width: 700px) { .mrow { grid-template-columns: 130px 1fr 40px; } }
+/* tooltip */
+#tip {
+  position: fixed; z-index: 50; pointer-events: none; display: none;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 9px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.14); padding: 8px 11px; font-size: 12px; min-width: 120px;
+}
+#tip .tt { color: var(--ink-2); margin-bottom: 4px; font-size: 11.5px; }
+#tip .r { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
+#tip .k { width: 12px; height: 2px; border-radius: 1px; flex: none; }
+#tip .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+#tip .n { color: var(--ink-2); }
+footer { color: var(--ink-2); font-size: 12px; margin-top: 18px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>TapPlay 热度追踪</h1>
+    <span class="meta" id="meta"></span>
+    <button class="theme-btn" id="themeBtn" type="button">主题: 自动</button>
+  </header>
+  <div class="note">⚠️ 平台不公开精确游玩次数与留存。<b>玩过人数</b>为平台展示的「N+人玩过」下界取整值（档位 1/2/5×10ⁿ，作品跨档才跳变）；
+    <b>点赞 / 评论</b>为精确值。热度 = 100×精选 + 30×推荐 + 2×质量分(qs) + 15/8×(major/minor) + 20/10×(3天/7天内上架)。
+    数据源 play.taptap.com 公开目录与 /api/xd/ <span id="sha"></span>。</div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="sec"><h2>社区活跃度 · 每日新增</h2><span id="actSub"></span></div>
+
+  <div class="grid2">
+    <div class="card" data-card="actPlays">
+      <div class="card-head"><h2>每日新增玩过人数</h2><button class="view-btn" data-toggle-view="actPlays" type="button">表格</button></div>
+      <div class="sub"><span class="lg"><i class="sw" style="background:var(--s1)"></i>老作品增长</span> <span class="lg"><i class="sw" style="background:var(--s2)"></i>新收录作品</span> · 较上次采集的增量 · 玩过为下界取整值，跨档才跳变</div>
+      <div class="chart-box" id="c-actPlays"></div>
+      <div class="table-box" hidden id="t-actPlays"></div>
+    </div>
+    <div class="card" data-card="actLikes">
+      <div class="card-head"><h2>每日新增点赞数</h2><button class="view-btn" data-toggle-view="actLikes" type="button">表格</button></div>
+      <div class="sub">全部作品点赞数较上次采集的正向增量（精确值）</div>
+      <div class="chart-box" id="c-actLikes"></div>
+      <div class="table-box" hidden id="t-actLikes"></div>
+    </div>
+    <div class="card" data-card="actComments">
+      <div class="card-head"><h2>每日新增评论数</h2><button class="view-btn" data-toggle-view="actComments" type="button">表格</button></div>
+      <div class="sub">全部作品评论数较上次采集的正向增量（精确值）</div>
+      <div class="chart-box" id="c-actComments"></div>
+      <div class="table-box" hidden id="t-actComments"></div>
+    </div>
+    <div class="card" data-card="actActive">
+      <div class="card-head"><h2>每日活跃作品数</h2><button class="view-btn" data-toggle-view="actActive" type="button">表格</button></div>
+      <div class="sub">当日玩过 / 点赞 / 评论 任一指标有增长的作品数</div>
+      <div class="chart-box" id="c-actActive"></div>
+      <div class="table-box" hidden id="t-actActive"></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card" data-card="retroNew">
+      <div class="card-head"><h2>每日新增作品</h2><button class="view-btn" data-toggle-view="retroNew" type="button">表格</button></div>
+      <div class="sub"><span class="lg"><i class="sw" style="background:var(--s1)"></i>目录上架</span> <span class="lg"><i class="sw" style="background:var(--s2)"></i>社区发布</span> · 按上架日 / 发布日回溯全部历史</div>
+      <div class="chart-box" id="c-retroNew"></div>
+      <div class="table-box" hidden id="t-retroNew"></div>
+    </div>
+    <div class="card" data-card="actUpdates">
+      <div class="card-head"><h2>每日目录内容更新</h2><button class="view-btn" data-toggle-view="actUpdates" type="button">表格</button></div>
+      <div class="sub">contentVersion 发生变化的目录游戏数（开发者活跃度）</div>
+      <div class="chart-box" id="c-actUpdates"></div>
+      <div class="table-box" hidden id="t-actUpdates"></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="gainers">
+    <div class="card-head"><h2>今日增长榜 Top 12</h2></div>
+    <div class="sub" id="gainersSub"></div>
+    <div id="gainersTable"></div>
+  </div>
+
+  <div class="sec"><h2>累计总量</h2><span>每日新增看上方，这里看总量走势与盘子大小</span></div>
+
+  <div class="grid2">
+    <div class="card" data-card="playsTrend">
+      <div class="card-head"><h2>玩过人数合计（下界）</h2><button class="view-btn" data-toggle-view="playsTrend" type="button">表格</button></div>
+      <div class="sub">全部作品 plays 合计 · 阶梯式数值，作品跨过 10/20/50/100… 档位时跳变</div>
+      <div class="chart-box" id="c-playsTrend"></div>
+      <div class="table-box" hidden id="t-playsTrend"></div>
+    </div>
+    <div class="card" data-card="likesTrend">
+      <div class="card-head"><h2>点赞数合计</h2><button class="view-btn" data-toggle-view="likesTrend" type="button">表格</button></div>
+      <div class="sub">全部作品点赞总数（精确值）· 自首次统计起逐日累计</div>
+      <div class="chart-box" id="c-likesTrend"></div>
+      <div class="table-box" hidden id="t-likesTrend"></div>
+    </div>
+    <div class="card" data-card="commentsTrend">
+      <div class="card-head"><h2>评论数合计</h2><button class="view-btn" data-toggle-view="commentsTrend" type="button">表格</button></div>
+      <div class="sub">全部作品评论总数（精确值）· 自首次统计起逐日累计</div>
+      <div class="chart-box" id="c-commentsTrend"></div>
+      <div class="table-box" hidden id="t-commentsTrend"></div>
+    </div>
+    <div class="card" data-card="retroCum">
+      <div class="card-head"><h2>作品总数累计</h2><button class="view-btn" data-toggle-view="retroCum" type="button">表格</button></div>
+      <div class="sub"><span class="lg"><i class="sw" style="background:var(--s1)"></i>目录上架累计</span> <span class="lg"><i class="sw" style="background:var(--s2)"></i>社区发布累计</span> · 按上架 / 发布日回溯</div>
+      <div class="chart-box" id="c-retroCum"></div>
+      <div class="table-box" hidden id="t-retroCum"></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="openPub">
+    <div class="card-head"><h2>社区开放作品</h2><button class="view-btn" data-toggle-view="openPub" type="button">表格</button></div>
+    <div class="sub" id="openSub"></div>
+    <div class="chart-box" id="c-openPub"></div>
+    <div class="table-box" hidden id="t-openPub"></div>
+    <div id="openHeatTable"></div>
+  </div>
+
+  <div class="card" data-card="trend">
+    <div class="card-head"><h2>采集期趋势</h2><button class="view-btn" data-toggle-view="trend" type="button">表格</button></div>
+    <div class="sub">每日定时采集快照对比（目录游戏数 / 创作者总数）</div>
+    <div class="chart-box" id="c-trend"></div>
+    <div class="table-box" hidden id="t-trend"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card" data-card="cats">
+      <div class="card-head"><h2>分类分布</h2><button class="view-btn" data-toggle-view="cats" type="button">表格</button></div>
+      <div class="sub">当前目录内游戏数量 · 前 12 类</div>
+      <div class="chart-box" id="c-cats"></div>
+      <div class="table-box" hidden id="t-cats"></div>
+    </div>
+    <div class="card" data-card="qs">
+      <div class="card-head"><h2>质量分分布</h2><button class="view-btn" data-toggle-view="qs" type="button">表格</button></div>
+      <div class="sub">qs 质量分（46–84）按 5 分一档</div>
+      <div class="chart-box" id="c-qs"></div>
+      <div class="table-box" hidden id="t-qs"></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="playsTop">
+    <div class="card-head"><h2>玩过人数榜 Top 20</h2><button class="view-btn" data-toggle-view="playsTop" type="button">表格</button></div>
+    <div class="sub">平台每款游戏展示的「N+人玩过」字段（plays，按 1/2/5×10ⁿ 下界取整，如 2000 = 2,000+ 人玩过）· 目录 + 社区全部作品</div>
+    <div class="chart-box" id="c-playsTop"></div>
+    <div class="table-box" hidden id="t-playsTop"></div>
+  </div>
+
+  <div class="card" data-card="hotSearch">
+    <div class="card-head"><h2>热搜榜 · 用户行为数据</h2><button class="view-btn" data-toggle-view="hotSearch" type="button">表格</button></div>
+    <div class="sub">搜索热词的独立访客数（UV）—— 平台公开的最接近「游玩人数」的行为指标 · CTR = 搜索后点击游玩的转化率 · 🔥 = 飙升词</div>
+    <div class="chart-box" id="c-hotSearch"></div>
+    <div class="table-box" hidden id="t-hotSearch"></div>
+  </div>
+
+  <div class="card" data-card="hotTrend">
+    <div class="card-head"><h2>热搜 UV 趋势 · 用户活跃代理</h2><button class="view-btn" data-toggle-view="hotTrend" type="button">表格</button></div>
+    <div class="sub">每日热搜 Top10 的搜索独立访客合计（uv24h）与 Top1 词 UV —— 真实搜索行为，可近似反映平台活跃用户走势</div>
+    <div class="chart-box" id="c-hotTrend"></div>
+    <div class="table-box" hidden id="t-hotTrend"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>游戏热度榜 Top 20</h2></div>
+    <div class="sub" id="heatSub"></div>
+    <div id="heatTable"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>创作者榜 Top 15</h2></div>
+    <div class="sub">按作品数量排序</div>
+    <div id="creatorList"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>采集记录</h2></div>
+    <div class="sub">最近 30 次采集的平台指标</div>
+    <div id="colTable"></div>
+  </div>
+
+  <footer id="foot"></footer>
+</div>
+<div id="tip"></div>
+
+<script>
+const DATA = {"meta": {"dataDate": "2026-12-27", "generatedAt": "2026-12-27 12:40:44", "collectedDays": 7, "catalogSha": "6f6f4c95c94a06fa"}, "kpis": [{"label": "总作品数", "value": 2813, "delta": 537, "fmt": null, "sub": null}, {"label": "目录游戏", "value": 414, "delta": 0, "fmt": null, "sub": null}, {"label": "社区作品", "value": 2399, "delta": 537, "fmt": null, "sub": null}, {"label": "社区创作者", "value": 429, "delta": 60, "fmt": null, "sub": null}, {"label": "玩过人数(下界)", "value": 117890, "delta": null, "fmt": null, "sub": null}, {"label": "点赞数合计", "value": 3158, "delta": null, "fmt": null, "sub": null}, {"label": "评论数合计", "value": 687, "delta": null, "fmt": null, "sub": null}, {"label": "今日活跃作品", "value": null, "delta": null, "fmt": null, "sub": null}, {"label": "今日新发布作品", "value": 18, "delta": null, "fmt": null, "sub": "目录 0 · 社区 18"}, {"label": "玩过≥100作品", "value": 222, "delta": null, "fmt": null, "sub": null}, {"label": "首页精选", "value": 4, "delta": 0, "fmt": null, "sub": null}], "act": {"dates": [], "hasDelta": false, "baselineDate": "2026-12-27", "baseline": {"date": "2026-12-27", "plays_total": 117890, "likes_total": 3158, "comments_total": 687}, "today": {"date": "2026-12-27", "fetched_at": "2026-12-27 12:40:44", "prev_date": "2026-12-26", "baseline": true, "stats_collected": true, "works_total": 2813, "games_total": 414, "open_games_total": 2399, "plays_total": 117890, "likes_total": 3158, "comments_total": 687, "plays_nonzero": 948, "likes_nonzero": 725, "comments_nonzero": 229, "published_catalog": 0, "published_community": 18, "published_new": 18, "new_works_catalog": 0, "new_works_community": 539, "new_works_total": 539, "new_creators": 61, "catalog_updated": 5, "active_works": null, "active_works_plays": null, "active_works_likes": null, "active_works_comments": null, "removed_works": 2, "plays_new": null, "plays_new_existing": null, "plays_new_works": null, "plays_lost": null, "plays_net": null, "likes_new": null, "likes_new_existing": null, "likes_new_works": null, "likes_lost": null, "likes_net": null, "comments_new": null, "comments_new_existing": null, "comments_new_works": null, "comments_lost": null, "comments_net": null, "top_gainers": []}, "gainers": [], "series": {"plays": [], "plays_existing": [], "plays_works": [], "likes": [], "likes_existing": [], "likes_works": [], "comments": [], "comments_existing": [], "comments_works": [], "active_works": [], "active_plays": [], "active_likes": [], "active_comments": [], "new_creators": [], "catalog_updated": []}, "totals": {"dates": ["2026-12-27"], "plays": [117890], "likes": [3158], "comments": [687], "works": [2813]}}, "retro": [{"date": "2026-12-06", "new": 1}, {"date": "2026-12-07", "new": 3}, {"date": "2026-12-08", "new": 2}, {"date": "2026-12-09", "new": 8}, {"date": "2026-12-10", "new": 18}, {"date": "2026-12-11", "new": 8}, {"date": "2026-12-12", "new": 13}, {"date": "2026-12-13", "new": 41}, {"date": "2026-12-14", "new": 106}, {"date": "2026-12-15", "new": 86}, {"date": "2026-12-16", "new": 75}, {"date": "2026-12-17", "new": 53}], "retroCum": [{"date": "2026-12-06", "new_catalog": 1, "new_community": 0, "cum_catalog": 1, "cum_community": 0, "cum_total": 1}, {"date": "2026-12-07", "new_catalog": 3, "new_community": 0, "cum_catalog": 4, "cum_community": 0, "cum_total": 4}, {"date": "2026-12-08", "new_catalog": 2, "new_community": 0, "cum_catalog": 6, "cum_community": 0, "cum_total": 6}, {"date": "2026-12-09", "new_catalog": 8, "new_community": 0, "cum_catalog": 14, "cum_community": 0, "cum_total": 14}, {"date": "2026-12-10", "new_catalog": 18, "new_community": 0, "cum_catalog": 32, "cum_community": 0, "cum_total": 32}, {"date": "2026-12-11", "new_catalog": 8, "new_community": 0, "cum_catalog": 40, "cum_community": 0, "cum_total": 40}, {"date": "2026-12-12", "new_catalog": 13, "new_community": 0, "cum_catalog": 53, "cum_community": 0, "cum_total": 53}, {"date": "2026-12-13", "new_catalog": 41, "new_community": 0, "cum_catalog": 94, "cum_community": 0, "cum_total": 94}, {"date": "2026-12-14", "new_catalog": 106, "new_community": 0, "cum_catalog": 200, "cum_community": 0, "cum_total": 200}, {"date": "2026-12-15", "new_catalog": 86, "new_community": 0, "cum_catalog": 286, "cum_community": 0, "cum_total": 286}, {"date": "2026-12-16", "new_catalog": 75, "new_community": 2, "cum_catalog": 361, "cum_community": 2, "cum_total": 363}, {"date": "2026-12-17", "new_catalog": 53, "new_community": 31, "cum_catalog": 414, "cum_community": 33, "cum_total": 447}, {"date": "2026-12-18", "new_catalog": 0, "new_community": 185, "cum_catalog": 414, "cum_community": 218, "cum_total": 632}, {"date": "2026-12-19", "new_catalog": 0, "new_community": 590, "cum_catalog": 414, "cum_community": 808, "cum_total": 1222}, {"date": "2026-12-20", "new_catalog": 0, "new_community": 162, "cum_catalog": 414, "cum_community": 970, "cum_total": 1384}, {"date": "2026-12-21", "new_catalog": 0, "new_community": 122, "cum_catalog": 414, "cum_community": 1092, "cum_total": 1506}, {"date": "2026-12-22", "new_catalog": 0, "new_community": 85, "cum_catalog": 414, "cum_community": 1177, "cum_total": 1591}, {"date": "2026-12-23", "new_catalog": 0, "new_community": 117, "cum_catalog": 414, "cum_community": 1294, "cum_total": 1708}, {"date": "2026-12-24", "new_catalog": 0, "new_community": 247, "cum_catalog": 414, "cum_community": 1541, "cum_total": 1955}, {"date": "2026-12-25", "new_catalog": 0, "new_community": 328, "cum_catalog": 414, "cum_community": 1869, "cum_total": 2283}, {"date": "2026-12-26", "new_catalog": 0, "new_community": 512, "cum_catalog": 414, "cum_community": 2381, "cum_total": 2795}, {"date": "2026-12-27", "new_catalog": 0, "new_community": 18, "cum_catalog": 414, "cum_community": 2399, "cum_total": 2813}], "openPub": [{"date": "2026-12-16", "new": 2}, {"date": "2026-12-17", "new": 31}, {"date": "2026-12-18", "new": 185}, {"date": "2026-12-19", "new": 590}, {"date": "2026-12-20", "new": 162}, {"date": "2026-12-21", "new": 122}, {"date": "2026-12-22", "new": 85}, {"date": "2026-12-23", "new": 117}, {"date": "2026-12-24", "new": 247}, {"date": "2026-12-25", "new": 328}, {"date": "2026-12-26", "new": 512}, {"date": "2026-12-27", "new": 18}], "openCum": [{"date": "2026-12-16", "cum": 2}, {"date": "2026-12-17", "cum": 33}, {"date": "2026-12-18", "cum": 218}, {"date": "2026-12-19", "cum": 808}, {"date": "2026-12-20", "cum": 970}, {"date": "2026-12-21", "cum": 1092}, {"date": "2026-12-22", "cum": 1177}, {"date": "2026-12-23", "cum": 1294}, {"date": "2026-12-24", "cum": 1541}, {"date": "2026-12-25", "cum": 1869}, {"date": "2026-12-26", "cum": 2381}, {"date": "2026-12-27", "cum": 2399}], "openHeat": [{"title": "天劫炼器宗", "id": "u-jnfbtgj64q", "heat": 50, "recommended": true, "published_day": "2026-12-26", "creator": "Station Cat"}, {"title": "公公放开我的萝卜", "id": "u-g5zhwhasqb", "heat": 50, "recommended": true, "published_day": "2026-12-27", "creator": "魔兔厨师"}, {"title": "再飞一秒", "id": "u-yxe3m7vxzk", "heat": 50, "recommended": true, "published_day": "2026-12-27", "creator": "Doom"}, {"title": "软泥法阵", "id": "u-nbxa8e4at2", "heat": 50, "recommended": true, "published_day": "2026-12-26", "creator": "Mike.Xu"}, {"title": "画饼大战·明年就涨薪", "id": "u-az39wjxdyx", "heat": 50, "recommended": true, "published_day": "2026-12-26", "creator": "Wenbo Ge"}, {"title": "望风大战·妈回来了", "id": "u-wqxsysj869", "heat": 50, "recommended": true, "published_day": "2026-12-26", "creator": "Wenbo Ge"}, {"title": "狐火飞行团", "id": "u-gy47t5ajsd", "heat": 50, "recommended": true, "published_day": "2026-12-26", "creator": "Mike.Xu"}, {"title": "高空擦窗侠", "id": "u-qa9n94xgdb", "heat": 50, "recommended": true, "published_day": "2026-12-25", "creator": "elon neo"}, {"title": "切浪冲浪板", "id": "u-8rn5wd727k", "heat": 50, "recommended": true, "published_day": "2026-12-25", "creator": "elon neo"}, {"title": "月貂飞索", "id": "u-69w592j8pd", "heat": 50, "recommended": true, "published_day": "2026-12-26", "creator": "Mike.Xu"}], "playsTop": [{"title": "王牌网球", "id": "ace-rally", "plays": 5000, "likes": 79, "comments": 9, "source": "目录", "creator": "dash"}, {"title": "雾隐山门", "id": "u-4bku4y737p", "plays": 5000, "likes": 76, "comments": 19, "source": "社区", "creator": "歸藏"}, {"title": "王牌军团", "id": "ace-squadron", "plays": 5000, "likes": 67, "comments": 11, "source": "目录", "creator": "dash"}, {"title": "满仓拿住！", "id": "u-7mhy6t2rqd", "plays": 2000, "likes": 122, "comments": 51, "source": "社区", "creator": "nethard"}, {"title": "黄金天际线", "id": "golden-skyline", "plays": 2000, "likes": 55, "comments": 14, "source": "目录", "creator": "shelly-lu"}, {"title": "画腿冲线", "id": "doodle-stride", "plays": 2000, "likes": 53, "comments": 12, "source": "目录", "creator": "dash"}, {"title": "林线速降", "id": "crest-line", "plays": 2000, "likes": 41, "comments": 5, "source": "目录", "creator": "dash"}, {"title": "霓虹战机", "id": "neon-aster", "plays": 2000, "likes": 38, "comments": 11, "source": "目录", "creator": "dash"}, {"title": "借一寸光", "id": "lantern-ferry", "plays": 2000, "likes": 35, "comments": 3, "source": "目录", "creator": "dash"}, {"title": "叠出天际线", "id": "quay-tower", "plays": 2000, "likes": 32, "comments": 3, "source": "目录", "creator": "dash"}, {"title": "峡谷守望", "id": "canyon-bastion", "plays": 2000, "likes": 29, "comments": 13, "source": "目录", "creator": "xuzini-xzn"}, {"title": "特斯拉FSD，换我开", "id": "u-q42eykqq32", "plays": 2000, "likes": 28, "comments": 7, "source": "社区", "creator": "Dash"}, {"title": "繁忙机场", "id": "whale-harbor", "plays": 2000, "likes": 24, "comments": 0, "source": "目录", "creator": "dash"}, {"title": "掘金远征", "id": "amber-hoist", "plays": 2000, "likes": 21, "comments": 4, "source": "目录", "creator": "dash"}, {"title": "温柔的麦克斯", "id": "gentle-max", "plays": 2000, "likes": 21, "comments": 1, "source": "目录", "creator": "jackzhou-xd"}, {"title": "果冻落落", "id": "jelly-drop", "plays": 2000, "likes": 18, "comments": 2, "source": "目录", "creator": "studio"}, {"title": "Coin Mountain", "id": "u-heqvywenzu", "plays": 2000, "likes": 17, "comments": 0, "source": "社区", "creator": "Qihua"}, {"title": "夜猫桌球", "id": "night-pool", "plays": 2000, "likes": 12, "comments": 7, "source": "目录", "creator": "zhanghengxd"}, {"title": "云海弹珠赛", "id": "sky-orbit", "plays": 2000, "likes": 12, "comments": 1, "source": "目录", "creator": "dash"}, {"title": "敲出一把刀", "id": "u-xm9fb4nn9g", "plays": 1000, "likes": 64, "comments": 9, "source": "社区", "creator": "Raven"}], "hotSearch": [{"rank": 1, "term": "满仓拿住", "uv24h": 103, "uv7d": 376, "ctr": 0.87, "badge": "", "date": "2026-12-27"}, {"rank": 2, "term": "雾隐山门", "uv24h": 48, "uv7d": 294, "ctr": 0.857, "badge": "", "date": "2026-12-27"}, {"rank": 3, "term": "肉鸽", "uv24h": 18, "uv7d": 71, "ctr": 0.634, "badge": "", "date": "2026-12-27"}, {"rank": 4, "term": "三国", "uv24h": 16, "uv7d": 67, "ctr": 0.493, "badge": "", "date": "2026-12-27"}, {"rank": 5, "term": "解压", "uv24h": 13, "uv7d": 42, "ctr": 0.524, "badge": "surge", "date": "2026-12-27"}, {"rank": 6, "term": "单指", "uv24h": 8, "uv7d": 40, "ctr": 0.3, "badge": "", "date": "2026-12-27"}, {"rank": 7, "term": "满仓", "uv24h": 5, "uv7d": 32, "ctr": 0.563, "badge": "", "date": "2026-12-27"}, {"rank": 8, "term": "赛车", "uv24h": 6, "uv7d": 24, "ctr": 0.625, "badge": "", "date": "2026-12-27"}, {"rank": 9, "term": "音游", "uv24h": 5, "uv7d": 18, "ctr": 0.667, "badge": "", "date": "2026-12-27"}, {"rank": 10, "term": "3D", "uv24h": 3, "uv7d": 20, "ctr": 0.5, "badge": "", "date": "2026-12-27"}], "hotTrend": [{"date": "2026-12-19", "sum_uv24h": 114, "top1_uv24h": 32, "top1_term": "抓娃娃"}, {"date": "2026-12-20", "sum_uv24h": 109, "top1_uv24h": 32, "top1_term": "抓娃娃"}, {"date": "2026-12-21", "sum_uv24h": 96, "top1_uv24h": 21, "top1_term": "抓娃娃"}, {"date": "2026-12-23", "sum_uv24h": 144, "top1_uv24h": 68, "top1_term": "雾隐山门"}, {"date": "2026-12-25", "sum_uv24h": 224, "top1_uv24h": 106, "top1_term": "满仓拿住"}, {"date": "2026-12-26", "sum_uv24h": 240, "top1_uv24h": 99, "top1_term": "满仓拿住"}, {"date": "2026-12-27", "sum_uv24h": 225, "top1_uv24h": 103, "top1_term": "满仓拿住"}], "trend": {"dates": ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-25", "2026-12-26", "2026-12-27"], "games": [414, 414, 414, 415, 414, 414, 414], "creators": [41, 41, 41, 41, 44, 44, 44], "open_games": [198, 594, 782, 1107, 1580, 1862, 2399], "featured": [4, 4, 4, 4, 4, 4, 4], "recommended": [224, 410, 410, 412, 408, 384, 358], "avg_qs": [70.9, 72.5, 72.6, 73.4, null, null, null], "plays_sum": [null, null, null, null, null, null, 117890]}, "cats": [{"name": "puzzle", "n": 104}, {"name": "arcade", "n": 55}, {"name": "action", "n": 46}, {"name": "sports", "n": 25}, {"name": "match", "n": 24}, {"name": "racing", "n": 22}, {"name": "simulation", "n": 14}, {"name": "shooter", "n": 14}, {"name": "rhythm", "n": 13}, {"name": "casual", "n": 12}, {"name": "platformer", "n": 12}, {"name": "management", "n": 11}, {"name": "其他", "n": 62}], "qsHist": [{"label": "45–49", "n": 0}, {"label": "50–54", "n": 0}, {"label": "55–59", "n": 0}, {"label": "60–64", "n": 0}, {"label": "65–69", "n": 0}, {"label": "70–74", "n": 0}, {"label": "75–79", "n": 0}, {"label": "80–84", "n": 0}, {"label": "85–89", "n": 0}], "heat": [{"title": "果冻落落", "id": "jelly-drop", "heat": 138, "featured": true, "recommended": true, "qs": null, "qt": "A", "updateTier": "minor", "added": "2026-12-10", "creator": "studio", "plays": 2000}, {"title": "宝石方块", "id": "blocks", "heat": 130, "featured": true, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-07", "creator": "studio", "plays": 50}, {"title": "萌宠合成屋", "id": "merge", "heat": 130, "featured": true, "recommended": true, "qs": null, "qt": "A", "updateTier": "patch", "added": "2026-12-07", "creator": "studio", "plays": 100}, {"title": "魔药调配", "id": "potions", "heat": 130, "featured": true, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-07", "creator": "studio", "plays": 100}, {"title": "落日星滑", "id": "sunset-ski-planet", "heat": 45, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "major", "added": "2026-12-12", "creator": "studio", "plays": 500}, {"title": "低空追猎", "id": "air-patrol", "heat": 38, "featured": false, "recommended": true, "qs": null, "qt": "A", "updateTier": "minor", "added": "2026-12-15", "creator": "cml233874", "plays": 200}, {"title": "砸猪还账", "id": "piggy-smash", "heat": 38, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "minor", "added": "2026-12-10", "creator": "studio", "plays": 1000}, {"title": "极光渔厂", "id": "aurora-fisheries", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-17", "creator": "rqsjack", "plays": 100}, {"title": "云阙铃行", "id": "aurorun", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-17", "creator": "xuzini-xzn", "plays": 100}, {"title": "最后一格", "id": "block-burst", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-17", "creator": "kkgeigei", "plays": 200}, {"title": "猫猫拆拆乐", "id": "cat-screw-rescue", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "A", "updateTier": "patch", "added": "2026-12-17", "creator": "jadeding395", "plays": 200}, {"title": "重庆夜骑", "id": "chongqing-night-ride", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "S", "updateTier": "patch", "added": "2026-12-17", "creator": "jackzhou-xd", "plays": 1000}, {"title": "经典纸牌", "id": "classic-klondike", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "A", "updateTier": "patch", "added": "2026-12-17", "creator": "kkgeigei", "plays": 100}, {"title": "机关盒子", "id": "clockwork-box", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "A", "updateTier": "patch", "added": "2026-12-17", "creator": "zhanghengxd", "plays": 1000}, {"title": "森灵棋战", "id": "crown-meadow", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-17", "creator": "studio", "plays": 100}, {"title": "好鸥不挡道！", "id": "ghost-shift", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "A", "updateTier": "patch", "added": "2026-12-17", "creator": "guoba", "plays": 200}, {"title": "黄金天际线", "id": "golden-skyline", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "A", "updateTier": "patch", "added": "2026-12-17", "creator": "shelly-lu", "plays": 2000}, {"title": "星际重力高尔夫", "id": "gravity-golf", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-17", "creator": "mkzhangjianye", "plays": 100}, {"title": "墨弦弹斩", "id": "ink-sling", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "B", "updateTier": "patch", "added": "2026-12-17", "creator": "mkzhangjianye", "plays": 200}, {"title": "交叉和", "id": "kakuro", "heat": 30, "featured": false, "recommended": true, "qs": null, "qt": "A", "updateTier": "patch", "added": "2026-12-17", "creator": "zhanghengxd", "plays": 100}], "creators": [{"name": "Dash", "creator": "dash", "games": 117, "avg_qs": null, "featured": 0}, {"name": "JackZ", "creator": "jackzhou-xd", "games": 48, "avg_qs": null, "featured": 0}, {"name": "mila", "creator": "xuzini-xzn", "games": 36, "avg_qs": null, "featured": 0}, {"name": "unclecloudtxy", "creator": "unclecloudtxy", "games": 33, "avg_qs": null, "featured": 0}, {"name": "zkyo", "creator": "studio", "games": 22, "avg_qs": null, "featured": 4}, {"name": "小池", "creator": "jadeding395", "games": 15, "avg_qs": null, "featured": 0}, {"name": "KK", "creator": "kkgeigei", "games": 14, "avg_qs": null, "featured": 0}, {"name": "jimmyhuang202", "creator": "jimmyhuang202", "games": 13, "avg_qs": null, "featured": 0}, {"name": "Alan Z", "creator": "a1az", "games": 11, "avg_qs": null, "featured": 0}, {"name": "rozen630", "creator": "rozen630", "games": 10, "avg_qs": null, "featured": 0}, {"name": "lala", "creator": "lala", "games": 9, "avg_qs": null, "featured": 0}, {"name": "婧婧婧子", "creator": "ou-14", "games": 9, "avg_qs": null, "featured": 0}, {"name": "Luna", "creator": "zhenglu", "games": 9, "avg_qs": null, "featured": 0}, {"name": "zhanghengxd", "creator": "zhanghengxd", "games": 7, "avg_qs": null, "featured": 0}, {"name": "Howard", "creator": "howard", "games": 6, "avg_qs": null, "featured": 0}], "collected": [{"date": "2026-12-19", "games": 414, "open": 198, "creators": 41, "featured": 4, "recommended": 224, "avg_qs": 70.9, "added_today": 0, "plays": null, "likes": null, "comments": null, "open_today": 79}, {"date": "2026-12-20", "games": 414, "open": 594, "creators": 41, "featured": 4, "recommended": 410, "avg_qs": 72.5, "added_today": 0, "plays": null, "likes": null, "comments": null, "open_today": 6}, {"date": "2026-12-21", "games": 414, "open": 782, "creators": 41, "featured": 4, "recommended": 410, "avg_qs": 72.6, "added_today": 0, "plays": null, "likes": null, "comments": null, "open_today": 21}, {"date": "2026-12-23", "games": 415, "open": 1107, "creators": 41, "featured": 4, "recommended": 412, "avg_qs": 73.4, "added_today": 0, "plays": null, "likes": null, "comments": null, "open_today": 4}, {"date": "2026-12-25", "games": 414, "open": 1580, "creators": 44, "featured": 4, "recommended": 408, "avg_qs": null, "added_today": 0, "plays": null, "likes": null, "comments": null, "open_today": 84}, {"date": "2026-12-26", "games": 414, "open": 1862, "creators": 44, "featured": 4, "recommended": 384, "avg_qs": null, "added_today": 0, "plays": null, "likes": null, "comments": null, "open_today": 14}, {"date": "2026-12-27", "games": 414, "open": 2399, "creators": 44, "featured": 4, "recommended": 358, "avg_qs": null, "added_today": 0, "plays": 117890, "likes": 3158, "comments": 687, "open_today": 18}]};
+
+/* ---------- 主题 ---------- */
+const themeBtn = document.getElementById('themeBtn');
+const THEMES = ['auto', 'light', 'dark'];
+let theme = localStorage.getItem('tp-theme') || 'auto';
+applyTheme();
+themeBtn.onclick = () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  localStorage.setItem('tp-theme', theme);
+  applyTheme();
+};
+function applyTheme() {
+  if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', theme);
+  themeBtn.textContent = '主题: ' + ({auto: '自动', light: '浅色', dark: '深色'})[theme];
+}
+
+/* ---------- 工具 ---------- */
+const $ = s => document.querySelector(s);
+const fmtInt = n => n == null ? '-' : Number(n).toLocaleString('en-US');
+function unionDates(a, b) { return [...new Set([...a, ...b])].sort(); }
+function svgEl(tag, attrs, parent) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(el);
+  return el;
+}
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+const INK2 = () => cssVar('--ink-2');
+const S1 = () => cssVar('--s1');
+const S2 = () => cssVar('--s2');
+const SURF = () => cssVar('--surface-1');
+const GRIDC = () => cssVar('--grid');
+const BASEC = () => cssVar('--baseline');
+
+function ticks(max, n) { // 0-based clean ticks
+  const raw = max / n;
+  const mag = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1))));
+  for (const m of [1, 2, 5, 10]) { const s = m * mag; if (s >= raw) return s; }
+  return 10 * mag;
+}
+const shortDate = d => d.slice(5); // MM-DD
+
+/* ---------- tooltip ---------- */
+const tip = document.getElementById('tip');
+function tipShow(x, y, build) {
+  tip.textContent = '';
+  build(tip);
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  let L = x + 14, T = y + 14;
+  if (L + r.width > innerWidth - 8) L = x - r.width - 14;
+  if (T + r.height > innerHeight - 8) T = y - r.height - 14;
+  tip.style.left = L + 'px'; tip.style.top = T + 'px';
+}
+function tipHide() { tip.style.display = 'none'; }
+function tipRow(tipEl, val, name, color) {
+  const r = document.createElement('div'); r.className = 'r';
+  const k = document.createElement('span'); k.className = 'k'; k.style.background = color;
+  const v = document.createElement('span'); v.className = 'v'; v.textContent = val;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = name;
+  r.append(k, v, n); tipEl.appendChild(r);
+}
+
+/* ---------- 列图 ---------- */
+function colChart(el, rows, opt) { // rows: [{date,label,n}]
+  const data = rows.filter(r => typeof r.n === 'number');
+  if (!data.length) { el.innerHTML = '<div class="empty">暂无数据</div>'; return; }
+  const W = el.clientWidth || 480, H = 240, M = {t: 14, r: 8, b: 26, l: 34};
+  const max = Math.max(...data.map(r => r.n));
+  const step = ticks(max, 4);
+  const yMax = Math.max(step, Math.ceil(max / step) * step);
+  M.l = Math.max(M.l, fmtInt(yMax).length * 6.6 + 10);
+  const pw = W - M.l - M.r, ph = H - M.t - M.b;
+  const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%'}, null);
+  svg.style.display = 'block';
+  const y = v => M.t + ph - (v / yMax) * ph;
+  for (let t = 0; t <= yMax; t += step) {
+    svgEl('line', {x1: M.l, x2: W - M.r, y1: y(t), y2: y(t), class: t === 0 ? 'base-l' : 'grid-l'}, svg);
+    const tx = svgEl('text', {x: M.l - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'axis-t'}, svg);
+    tx.textContent = fmtInt(t);
+  }
+  const n = data.length;
+  const band = pw / n, bw = Math.min(24, Math.max(6, band * 0.62));
+  data.forEach((r, i) => {
+    const cx = M.l + band * i + band / 2;
+    const x0 = cx - bw / 2, y0 = y(r.n), h = Math.max(y(0) - y0, 1);
+    const g = svgEl('g', {class: 'mark'}, svg);
+    const rad = Math.min(4, bw / 2, h / 2);
+    svgEl('path', {d: `M${x0},${y0 + rad} a${rad},${rad} 0 0 1 ${rad},${-rad} h${bw - 2 * rad} a${rad},${rad} 0 0 1 ${rad},${rad} v${h - rad} h${-bw} Z`,
+                   fill: opt.color(), rx: 4}, g);
+    if ((opt.labelMode === 'maxlast' && (r.n === max || i === n - 1)) || opt.labelMode === 'all') {
+      const lb = svgEl('text', {x: cx, y: y0 - 5, 'text-anchor': 'middle', class: 'dlabel'}, svg);
+      lb.textContent = fmtInt(r.n);
+    }
+    const tl = svgEl('text', {x: cx, y: H - 8, 'text-anchor': 'middle', class: 'axis-t'}, svg);
+    tl.textContent = opt.xTick(r, i, n);
+    const hit = svgEl('rect', {x: M.l + band * i, y: M.t, width: band, height: ph, class: 'hit'}, svg);
+    hit.addEventListener('pointermove', e => {
+      g.classList.add('hot');
+      tipShow(e.clientX, e.clientY, tEl => {
+        const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = opt.tipTitle(r);
+        tEl.appendChild(tt);
+        tipRow(tEl, fmtInt(r.n), opt.tipName(r), opt.color());
+      });
+    });
+    hit.addEventListener('pointerleave', () => { g.classList.remove('hot'); tipHide(); });
+  });
+  el.textContent = ''; el.appendChild(svg);
+}
+
+/* ---------- 堆叠列图 ---------- */
+function stackedColChart(el, dates, series, opt) {
+  const n = dates.length;
+  if (!n) { el.innerHTML = '<div class="empty">暂无数据</div>'; return; }
+  const totals = dates.map((_, i) => series.reduce((s, sr) => s + (sr.values[i] || 0), 0));
+  const max = Math.max(...totals, 1);
+  const W = el.clientWidth || 480, H = 240, M = {t: 14, r: 8, b: 26, l: 34};
+  const step = ticks(max, 4);
+  const yMax = Math.max(step, Math.ceil(max / step) * step);
+  M.l = Math.max(M.l, fmtInt(yMax).length * 6.6 + 10);
+  const pw = W - M.l - M.r, ph = H - M.t - M.b;
+  const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%'}, null);
+  svg.style.display = 'block';
+  const y = v => M.t + ph - (v / yMax) * ph;
+  for (let t = 0; t <= yMax; t += step) {
+    svgEl('line', {x1: M.l, x2: W - M.r, y1: y(t), y2: y(t), class: t === 0 ? 'base-l' : 'grid-l'}, svg);
+    const tx = svgEl('text', {x: M.l - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'axis-t'}, svg);
+    tx.textContent = fmtInt(t);
+  }
+  const band = pw / n, bw = Math.min(24, Math.max(6, band * 0.62));
+  dates.forEach((d, i) => {
+    const cx = M.l + band * i + band / 2, x0 = cx - bw / 2;
+    let bottom = 0; // 自底向上堆叠
+    const topIdx = series.map(s => (s.values[i] || 0) > 0).lastIndexOf(true);
+    series.forEach((s, si) => {
+      const v = s.values[i] || 0;
+      if (v <= 0) return;
+      const yTop = y(bottom + v), yBot = y(bottom);
+      const h = Math.max(yBot - yTop, 1);
+      const g = svgEl('g', {class: 'mark'}, svg);
+      const rad = si === topIdx ? Math.min(4, bw / 2, h / 2) : 0;
+      if (rad > 0) {
+        svgEl('path', {d: `M${x0},${yTop + rad} a${rad},${rad} 0 0 1 ${rad},${-rad} h${bw - 2 * rad} a${rad},${rad} 0 0 1 ${rad},${rad} v${h - rad} h${-bw} Z`, fill: s.color}, g);
+      } else {
+        svgEl('rect', {x: x0, y: yTop, width: bw, height: h, fill: s.color}, g);
+      }
+      // 非顶段的上边缘画 2px 表面色分隔线
+      if (si !== topIdx) {
+        svgEl('rect', {x: x0, y: yTop, width: bw, height: 2, fill: SURF()}, svg);
+      }
+      bottom += v;
+    });
+    if (totals[i] > 0 && (totals[i] === max || i === n - 1)) {
+      const lb = svgEl('text', {x: cx, y: y(totals[i]) - 5, 'text-anchor': 'middle', class: 'dlabel'}, svg);
+      lb.textContent = fmtInt(totals[i]);
+    }
+    const tl = svgEl('text', {x: cx, y: H - 8, 'text-anchor': 'middle', class: 'axis-t'}, svg);
+    tl.textContent = opt.xTick(d, i, n);
+    const hit = svgEl('rect', {x: M.l + band * i, y: M.t, width: band, height: ph, class: 'hit'}, svg);
+    hit.addEventListener('pointermove', e => {
+      tipShow(e.clientX, e.clientY, tEl => {
+        const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = d;
+        tEl.appendChild(tt);
+        series.forEach(s => tipRow(tEl, fmtInt(s.values[i] || 0), s.name, s.color));
+        tipRow(tEl, fmtInt(totals[i]), '合计', BASEC());
+      });
+    });
+    hit.addEventListener('pointerleave', tipHide);
+  });
+  el.textContent = ''; el.appendChild(svg);
+}
+
+/* ---------- 横向排名条 ---------- */
+function hBarChart(el, rows, opt) {
+  if (!rows.length) { el.innerHTML = '<div class="empty">暂无数据</div>'; return; }
+  const W = el.clientWidth || 480, rowH = 26, M = {t: 6, r: 44, b: 6, l: 96};
+  const H = M.t + rows.length * rowH + M.b;
+  const max = Math.max(...rows.map(r => r.n));
+  const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%'}, null);
+  svg.style.display = 'block';
+  rows.forEach((r, i) => {
+    const yc = M.t + i * rowH + rowH / 2;
+    const bw = Math.max((r.n / max) * (W - M.l - M.r), 2);
+    const g = svgEl('g', {class: 'mark'}, svg);
+    svgEl('path', {d: `M${M.l},${yc - 7} h${bw - 4} a4,4 0 0 1 4,4 v3 a4,4 0 0 1 -4,4 h-${bw - 4} Z`, fill: opt.color()}, g);
+    const nm = svgEl('text', {x: M.l - 8, y: yc + 4, 'text-anchor': 'end', class: 'axis-t'}, svg);
+    nm.textContent = r.label;
+    const vb = svgEl('text', {x: M.l + bw + 6, y: yc + 4, class: 'dlabel'}, svg);
+    vb.textContent = fmtInt(r.n);
+    const hit = svgEl('rect', {x: 0, y: M.t + i * rowH, width: W, height: rowH, class: 'hit'}, svg);
+    hit.addEventListener('pointermove', e => {
+      g.classList.add('hot');
+      tipShow(e.clientX, e.clientY, tEl => {
+        tipRow(tEl, fmtInt(r.n) + ' 款', r.name, opt.color());
+      });
+    });
+    hit.addEventListener('pointerleave', () => { g.classList.remove('hot'); tipHide(); });
+  });
+  el.textContent = ''; el.appendChild(svg);
+}
+
+/* ---------- 折线/面积图(多系列+十字线) ---------- */
+function lineChart(el, dates, series, opt) {
+  const n = dates.length;
+  if (n < 2) { el.innerHTML = '<div class="empty">采集数据积累中（当前 ' + n + ' 天）—— 之后每天自动补齐</div>'; return; }
+  const W = el.clientWidth || 900, H = 260, M = {t: 16, r: (opt && opt.r) || 96, b: 26, l: 44};
+  const all = series.flatMap(s => s.values).filter(v => typeof v === 'number');
+  const vmax = Math.max(...all);
+  const stepL = ticks(vmax, 4);
+  const yMax = Math.max(stepL, Math.ceil(vmax / stepL) * stepL);
+  M.l = Math.max(M.l, fmtInt(yMax).length * 6.6 + 10);
+  const pw = W - M.l - M.r, ph = H - M.t - M.b;
+  const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%'}, null);
+  svg.style.display = 'block';
+  const x = i => M.l + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
+  const y = v => M.t + ph - (v / yMax) * ph;
+  for (let t = 0; t <= yMax; t += stepL) {
+    svgEl('line', {x1: M.l, x2: W - M.r, y1: y(t), y2: y(t), class: t === 0 ? 'base-l' : 'grid-l'}, svg);
+    const tx = svgEl('text', {x: M.l - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'axis-t'}, svg);
+    tx.textContent = fmtInt(t);
+  }
+  const step = Math.max(1, Math.floor(n / 7));
+  dates.forEach((d, i) => {
+    if (i % step !== 0 && i !== n - 1) return;
+    const tl = svgEl('text', {x: x(i), y: H - 8, 'text-anchor': 'middle', class: 'axis-t'}, svg);
+    tl.textContent = shortDate(d);
+  });
+  const cross = svgEl('line', {y1: M.t, y2: M.t + ph, stroke: BASEC(), 'stroke-width': 1, opacity: 0}, svg);
+  series.forEach(s => {
+    const pts = s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+    if (opt.area && s === series[0]) {
+      svgEl('polygon', {points: `${M.l},${y(0)} ${pts} ${x(n - 1)},${y(0)}`, fill: s.color, opacity: .1}, svg);
+    }
+    svgEl('polyline', {points: pts, fill: 'none', stroke: s.color, 'stroke-width': 2,
+                       'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+    const last = n - 1;
+    svgEl('circle', {cx: x(last), cy: y(s.values[last]), r: 4.5, fill: s.color, stroke: SURF(), 'stroke-width': 2}, svg);
+    const endY = y(s.values[last]);
+    const lb = svgEl('text', {x: x(last) + 10, y: endY + 4, class: 'axis-t', 'font-weight': 600, fill: INK2()}, svg);
+    lb.textContent = s.name + ' ' + fmtInt(s.values[last]);
+    s.pts = s.values.map((v, i) => [x(i), y(v)]);
+  });
+  const guide = svgEl('rect', {x: M.l, y: M.t, width: pw, height: ph, class: 'hit'}, svg);
+  guide.addEventListener('pointermove', e => {
+    const box = svg.getBoundingClientRect();
+    const px = e.clientX - box.left;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((px - M.l) / pw) * (n - 1))));
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('opacity', 1);
+    tipShow(e.clientX, e.clientY, tEl => {
+      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = dates[i];
+      tEl.appendChild(tt);
+      series.forEach(s => tipRow(tEl, fmtInt(s.values[i]), s.name, s.color));
+    });
+  });
+  guide.addEventListener('pointerleave', () => { cross.setAttribute('opacity', 0); tipHide(); });
+  el.textContent = ''; el.appendChild(svg);
+}
+
+/* ---------- KPI ---------- */
+function renderKpis(kpis) {
+  const box = $('#kpis');
+  box.textContent = '';
+  kpis.forEach(k => {
+    const d = document.createElement('div'); d.className = 'tile';
+    const l = document.createElement('div'); l.className = 'label'; l.textContent = k.label;
+    const v = document.createElement('div'); v.className = 'value';
+    v.textContent = k.fmt === 'pct' ? k.value + '%' : fmtInt(k.value);
+    d.append(l, v);
+    if (k.delta != null && k.delta !== 0) {
+      const dd = document.createElement('div'); dd.className = 'delta';
+      const sgn = k.delta > 0 ? '+' : '';
+      const cls = k.delta > 0 ? 'up' : 'down';
+      const s = document.createElement('span'); s.className = cls;
+      s.textContent = sgn + (k.fmt === 'pct' ? k.delta + '%' : fmtInt(k.delta)) + ' 较上次采集';
+      dd.appendChild(s); d.appendChild(dd);
+    }
+    if (k.sub) {
+      const sd = document.createElement('div'); sd.className = 'delta'; sd.textContent = k.sub; d.appendChild(sd);
+    }
+    box.appendChild(d);
+  });
+}
+
+/* ---------- 社区热度表 ---------- */
+function renderOpenHeat(rows) {
+  $('#openSub').textContent = '社区热度 = 30×推荐位 + 新鲜度(3天内+20/7天内+10) · 当前 ' + (DATA.trend.open_games.length ? DATA.trend.open_games[DATA.trend.open_games.length - 1] : '-') + ' 款 · 社区创作者 ' + (DATA.kpis[3] ? DATA.kpis[3].value : '-') + ' 位';
+  const box = $('#openHeatTable');
+  box.textContent = '';
+  const t = document.createElement('table'); t.className = 'tv';
+  const tr0 = document.createElement('tr');
+  ['#', '作品', '热度', '推荐', '发布日', '创作者'].forEach(h => {
+    const c = document.createElement('th');
+    if (['#', '热度'].includes(h)) c.className = 'num';
+    c.textContent = h; tr0.appendChild(c);
+  });
+  t.appendChild(tr0);
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    [[i + 1, 'num'], [r.title || r.id, 'strong'], [r.heat, 'num'],
+     [r.recommended ? '✓' : '', ''], [r.published_day || '-', ''], [r.creator || '-', '']].forEach(pair => {
+      const td = document.createElement('td');
+      if (pair[1] === 'num') td.className = 'num';
+      if (pair[1] === 'strong') td.style.fontWeight = 600;
+      td.textContent = pair[0];
+      tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+  box.appendChild(t);
+}
+
+/* ---------- 表格视图 ---------- */
+function miniTable(el, headers, rows, numCols) {
+  el.textContent = '';
+  const t = document.createElement('table'); t.className = 'tv';
+  const th = document.createElement('tr');
+  headers.forEach(h => {
+    const c = document.createElement('th'); c.textContent = h;
+    if (numCols.includes(h)) c.className = 'num';
+    th.appendChild(c);
+  });
+  t.appendChild(th);
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    r.forEach((cell, i) => {
+      const td = document.createElement('td'); td.textContent = cell;
+      if (numCols.includes(headers[i])) td.className = 'num';
+      tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+  el.appendChild(t);
+}
+document.querySelectorAll('[data-toggle-view]').forEach(btn => {
+  btn.onclick = () => {
+    const key = btn.getAttribute('data-toggle-view');
+    const c = $('#c-' + key), t = $('#t-' + key);
+    const showT = t.hidden;
+    t.hidden = !showT; c.hidden = showT;
+    btn.textContent = showT ? '图表' : '表格';
+    if (showT) renderTableView(key);
+  };
+});
+function renderTableView(key) {
+  const D = DATA, A = D.act, S = A.series, T = A.totals;
+  const totBy = {}; T.dates.forEach((d, i) => { totBy[d] = i; });
+  const tot = (d, f) => { const i = totBy[d]; return i == null ? '-' : T[f][i]; };
+  if (key === 'actPlays') miniTable($('#t-actPlays'), ['日期', '新增玩过', '老作品增长', '新收录作品', '玩过合计'],
+    A.dates.map((d, i) => [d, S.plays[i], S.plays_existing[i], S.plays_works[i], tot(d, 'plays')]),
+    ['新增玩过', '老作品增长', '新收录作品', '玩过合计']);
+  if (key === 'actLikes') miniTable($('#t-actLikes'), ['日期', '新增点赞', '点赞合计'],
+    A.dates.map((d, i) => [d, S.likes[i], tot(d, 'likes')]), ['新增点赞', '点赞合计']);
+  if (key === 'actComments') miniTable($('#t-actComments'), ['日期', '新增评论', '评论合计'],
+    A.dates.map((d, i) => [d, S.comments[i], tot(d, 'comments')]), ['新增评论', '评论合计']);
+  if (key === 'actActive') miniTable($('#t-actActive'), ['日期', '活跃作品数', '玩过增长', '点赞增长', '评论增长'],
+    A.dates.map((d, i) => [d, S.active_works[i], S.active_plays[i], S.active_likes[i], S.active_comments[i]]),
+    ['活跃作品数', '玩过增长', '点赞增长', '评论增长']);
+  if (key === 'actUpdates') miniTable($('#t-actUpdates'), ['日期', '目录内容更新', '新增社区创作者'],
+    A.dates.map((d, i) => [d, S.catalog_updated[i], S.new_creators[i]]), ['目录内容更新', '新增社区创作者']);
+  if (key === 'likesTrend') miniTable($('#t-likesTrend'), ['日期', '点赞数合计'],
+    T.dates.map((d, i) => [d, T.likes[i]]), ['点赞数合计']);
+  if (key === 'commentsTrend') miniTable($('#t-commentsTrend'), ['日期', '评论数合计'],
+    T.dates.map((d, i) => [d, T.comments[i]]), ['评论数合计']);
+  if (key === 'retroNew') {
+    const all = unionDates(D.retro.map(r => r.date), D.openPub.map(r => r.date));
+    const cmap = Object.fromEntries(D.retro.map(r => [r.date, r.new]));
+    const omap = Object.fromEntries(D.openPub.map(r => [r.date, r.new]));
+    miniTable($('#t-retroNew'), ['日期', '目录上架', '社区发布', '合计'],
+      all.map(d => [d, cmap[d] || 0, omap[d] || 0, (cmap[d] || 0) + (omap[d] || 0)]),
+      ['目录上架', '社区发布', '合计']);
+  }
+  if (key === 'openPub') miniTable($('#t-openPub'), ['日期', '社区发布', '社区累计'], D.openCum.map((r, i) => [r.date, D.openPub[i].new, r.cum]), ['社区发布', '社区累计']);
+  if (key === 'retroCum') miniTable($('#t-retroCum'), ['日期', '目录上架', '社区发布', '累计作品总数'],
+    D.retroCum.map(r => [r.date, r.new_catalog, r.new_community, r.cum_total]), ['目录上架', '社区发布', '累计作品总数']);
+  if (key === 'trend') miniTable($('#t-trend'), ['日期', '目录游戏', '社区作品', '创作者'], D.trend.dates.map((d, i) => [d, D.trend.games[i], D.trend.open_games[i] ?? '-', D.trend.creators[i]]), ['目录游戏', '社区作品', '创作者']);
+  if (key === 'cats') miniTable($('#t-cats'), ['分类', '游戏数'], D.cats.map(r => [r.name, r.n]), ['游戏数']);
+  if (key === 'qs') miniTable($('#t-qs'), ['质量分区间', '游戏数'], D.qsHist.map(r => [r.label, r.n]), ['游戏数']);
+  if (key === 'hotSearch') miniTable($('#t-hotSearch'), ['热搜词', 'UV 24h', 'UV 7d', 'CTR', '标记'],
+    D.hotSearch.map(r => [r.term, r.uv24h ?? '-', r.uv7d ?? '-',
+                          (r.ctr != null ? Math.round(r.ctr * 100) + '%' : '-'),
+                          {surge: '🔥飙升', new: '🆕新词'}[r.badge] || r.badge || '-']),
+    ['UV 24h', 'UV 7d', 'CTR']);
+  if (key === 'hotTrend') miniTable($('#t-hotTrend'), ['日期', 'Top10 UV 合计', 'Top1 词 UV', 'Top1 词'],
+    D.hotTrend.map(r => [r.date, r.sum_uv24h, r.top1_uv24h, r.top1_term || '-']),
+    ['Top10 UV 合计', 'Top1 词 UV']);
+  if (key === 'playsTop') renderPlaysTable(D.playsTop);
+  if (key === 'playsTrend') {
+    miniTable($('#t-playsTrend'), ['日期', '玩过人数合计(下界)'],
+      T.dates.map((d, i) => [d, T.plays[i]]), ['玩过人数合计(下界)']);
+  }
+}
+
+/* ---------- 热度榜 ---------- */
+function chip(text, strong) {
+  const s = document.createElement('span');
+  s.className = 'chip' + (strong ? ' strong' : '');
+  s.textContent = text;
+  return s;
+}
+function renderHeat(rows) {
+  $('#heatSub').textContent = '数据日期 ' + DATA.meta.dataDate + ' · 精选=100分 推荐=30分 更新/新鲜度加权 · 玩过=平台展示的「N+人玩过」下界值';
+  const box = $('#heatTable');
+  box.textContent = '';
+  const t = document.createElement('table'); t.className = 'tv';
+  const heads = ['#', '游戏', '热度', '玩过', '标记', '更新层级', '上架', '创作者'];
+  const numCols = ['#', '热度', '玩过'];
+  const tr0 = document.createElement('tr');
+  heads.forEach(h => {
+    const c = document.createElement('th');
+    if (numCols.includes(h)) c.className = 'num';
+    c.textContent = h; tr0.appendChild(c);
+  });
+  t.appendChild(tr0);
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    const cells = [
+      i + 1,
+      (r.title || r.id) + '',
+      r.heat, r.plays ?? '-', '', r.updateTier || '-', r.added || '-', r.creator || '-'
+    ];
+    cells.forEach((cell, ci) => {
+      const td = document.createElement('td');
+      if (numCols.includes(heads[ci])) td.className = 'num';
+      if (ci === 0) { td.textContent = cell; }
+      else if (ci === 1) { td.textContent = cell; td.style.fontWeight = 600; }
+      else if (ci === 2) { td.textContent = cell; td.style.fontWeight = 700; }
+      else if (ci === 4) {
+        if (r.featured) td.appendChild(chip('精选', true));
+        if (r.recommended) td.appendChild(chip('推荐'));
+        if (r.updateTier === 'major') td.appendChild(chip('重大更新'));
+      } else td.textContent = cell;
+      tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+  box.appendChild(t);
+}
+
+/* ---------- 玩过人数榜 ---------- */
+function renderPlaysTop(rows) {
+  const chartRows = rows.map(r => ({name: r.title, n: r.plays, title: r.title, creator: r.creator}));
+  hBarChart($('#c-playsTop'), chartRows, {color: S1});
+}
+function renderPlaysTable(rows) {
+  miniTable($('#t-playsTop'), ['#', '作品', '玩过(下界)', '点赞', '评论', '来源', '创作者'],
+    rows.map((r, i) => [i + 1, r.title, r.plays, r.likes, r.comments, r.source, r.creator]),
+    ['玩过(下界)', '点赞', '评论']);
+}
+
+/* ---------- 创作者 meter list ---------- */
+function renderCreators(rows) {
+  const box = $('#creatorList');
+  box.textContent = '';
+  const max = Math.max(...rows.map(r => r.games));
+  rows.forEach(r => {
+    const d = document.createElement('div'); d.className = 'mrow';
+    const nm = document.createElement('div'); nm.className = 'mname';
+    nm.textContent = r.name || r.creator;
+    const sm = document.createElement('small'); sm.textContent = ' (' + r.creator + ')';
+    nm.appendChild(sm);
+    const mt = document.createElement('div'); mt.className = 'meter';
+    const bar = document.createElement('i'); bar.style.width = Math.max(100 * r.games / max, 1.5) + '%';
+    mt.appendChild(bar);
+    const v = document.createElement('div'); v.className = 'mval'; v.textContent = r.games;
+    d.append(nm, mt, v);
+    box.appendChild(d);
+  });
+}
+
+/* ---------- 采集记录 ---------- */
+function renderCollected(rows) {
+  const box = $('#colTable');
+  box.textContent = '';
+  const t = document.createElement('table'); t.className = 'tv';
+  const heads = ['日期', '目录游戏', '社区作品', '社区创作者', '玩过合计(下界)', '点赞', '评论', '当日社区发布'];
+  const tr0 = document.createElement('tr');
+  heads.forEach(h => {
+    const c = document.createElement('th');
+    if (h !== '日期') c.className = 'num';
+    c.textContent = h; tr0.appendChild(c);
+  });
+  t.appendChild(tr0);
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    [r.date, r.games, r.open, r.creators, r.plays ?? '-', r.likes ?? '-', r.comments ?? '-', r.open_today ?? '-'].forEach((cell, i) => {
+      const td = document.createElement('td');
+      if (i > 0) td.className = 'num';
+      td.textContent = cell;
+      tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+  box.appendChild(t);
+}
+
+/* ---------- 社区活跃度 · 每日新增 ---------- */
+const dateTick = (d, i, n) => (n > 14 ? (i % Math.ceil(n / 10) === 0 ? shortDate(d) : '') : shortDate(d));
+function actBar(id, dates, vals, name) {
+  colChart($('#c-' + id), dates.map((d, i) => ({date: d, n: vals[i]})), {
+    color: S1, labelMode: 'maxlast',
+    xTick: (r, i, n) => dateTick(r.date, i, n),
+    tipTitle: r => r.date, tipName: () => name,
+  });
+}
+function renderActivity() {
+  const A = DATA.act, S = A.series;
+  if (!A.hasDelta && A.baseline) {
+    const b = A.baseline;
+    $('#actSub').textContent = '首次统计基线 ' + b.date + '：玩过 ' + fmtInt(b.plays_total) + ' · 点赞 ' + fmtInt(b.likes_total) +
+      ' · 评论 ' + fmtInt(b.comments_total) + ' · 每日新增从下一次采集起逐日累计';
+  } else {
+    $('#actSub').textContent = A.today
+      ? ('数据 ' + A.today.date + ' · 较上次采集（' + (A.today.prev_date || '-') + '）的新增')
+      : '';
+  }
+  // 每日新增作品(按上架/发布日回溯, 含全部历史)
+  {
+    const all = unionDates(DATA.retro.map(r => r.date), DATA.openPub.map(r => r.date));
+    const cmap = new Map(DATA.retro.map(r => [r.date, r.new]));
+    const omap = new Map(DATA.openPub.map(r => [r.date, r.new]));
+    stackedColChart($('#c-retroNew'), all, [
+      {name: '目录上架', values: all.map(d => cmap.get(d) || 0), color: S1()},
+      {name: '社区发布', values: all.map(d => omap.get(d) || 0), color: S2()},
+    ], {xTick: dateTick});
+  }
+  if (!A.hasDelta) {
+    const msg = A.baseline
+      ? ('暂无新增数据 —— ' + A.baseline.date + ' 为首次统计基线，下一次采集起逐日累计')
+      : '暂无新增数据 —— 等待每日统计开始累计';
+    ['actPlays', 'actLikes', 'actComments', 'actActive', 'actUpdates'].forEach(k => {
+      $('#c-' + k).innerHTML = '<div class="empty">' + msg + '</div>';
+    });
+    return;
+  }
+  stackedColChart($('#c-actPlays'), A.dates, [
+    {name: '老作品增长', values: S.plays_existing, color: S1()},
+    {name: '新收录作品', values: S.plays_works, color: S2()},
+  ], {xTick: dateTick});
+  actBar('actLikes', A.dates, S.likes, '新增点赞');
+  actBar('actComments', A.dates, S.comments, '新增评论');
+  actBar('actActive', A.dates, S.active_works, '活跃作品数');
+  actBar('actUpdates', A.dates, S.catalog_updated, '目录内容更新');
+}
+function renderGainers() {
+  const A = DATA.act, rows = A.gainers || [];
+  const box = $('#gainersTable'), sub = $('#gainersSub');
+  const def = '较上次采集的新增；按新增玩过人数排序';
+  if (!rows.length) {
+    sub.textContent = def;
+    box.innerHTML = '<div class="empty">' + (A.hasDelta ? '今日暂无增长数据' : '首次统计为基线，增长榜从下一次采集开始生成') + '</div>';
+    return;
+  }
+  sub.textContent = '数据 ' + A.today.date + ' · 较 ' + (A.today.prev_date || '-') + ' · ' + def + ' · 「当前」为累计值';
+  const signed = v => v > 0 ? '+' + fmtInt(v) : (v < 0 ? fmtInt(v) : '0');
+  miniTable(box, ['#', '作品', '来源', '新增玩过', '新增点赞', '新增评论', '当前玩过', '当前点赞', '当前评论', '创作者'],
+    rows.map((g, i) => [i + 1, g.title, g.source, signed(g.plays_new), signed(g.likes_new), signed(g.comments_new),
+                        fmtInt(g.plays), fmtInt(g.likes), fmtInt(g.comments), g.creator]),
+    ['新增玩过', '新增点赞', '新增评论', '当前玩过', '当前点赞', '当前评论']);
+}
+
+/* ---------- 渲染 ---------- */
+function renderAll() {
+  const D = DATA, A = D.act, T = A.totals;
+  $('#meta').textContent = '数据截至 ' + D.meta.dataDate + ' · 已采集 ' + D.meta.collectedDays + ' 天 · 生成于 ' + (D.meta.generatedAt || '');
+  $('#sha').textContent = D.meta.catalogSha ? 'sha ' + D.meta.catalogSha : '';
+  $('#foot').innerHTML = '自动更新：每日由 GitHub Actions 云端定时任务采集并重新生成本页（不依赖本机是否唤醒）<br>' +
+    '目录数据来自 games/index.json；社区作品、热搜与互动统计来自 /api/xd/ 后端接口（推荐流 + 创作者作品普查 + feed.stats）。' +
+    '精确游玩次数/留存平台未公开；玩过为「N+人玩过」下界取整值，点赞/评论为精确值。';
+  renderKpis(D.kpis);
+  renderActivity();
+  renderGainers();
+
+  // 累计总量
+  lineChart($('#c-playsTrend'), T.dates, [{name: '玩过合计', values: T.plays, color: S1()}], {area: true, r: 120});
+  lineChart($('#c-likesTrend'), T.dates, [{name: '点赞合计', values: T.likes, color: S1()}], {area: true, r: 120});
+  lineChart($('#c-commentsTrend'), T.dates, [{name: '评论合计', values: T.comments, color: S1()}], {area: true, r: 120});
+  lineChart($('#c-retroCum'), D.retroCum.map(r => r.date), [
+    {name: '目录累计', values: D.retroCum.map(r => r.cum_catalog), color: S1()},
+    {name: '社区累计', values: D.retroCum.map(r => r.cum_community), color: S2()},
+  ], {r: 112});
+
+  colChart($('#c-openPub'), D.openPub.map(r => ({n: r.new, date: r.date, label: shortDate(r.date)})), {
+    color: S2, labelMode: 'maxlast',
+    xTick: (r, i, n) => dateTick(r.date, i, n),
+    tipTitle: r => r.date, tipName: r => '社区发布',
+  });
+  renderOpenHeat(D.openHeat);
+  renderPlaysTop(D.playsTop);
+  lineChart($('#c-trend'), D.trend.dates, [
+    {name: '游戏总数', values: D.trend.games, color: S1()},
+    {name: '创作者', values: D.trend.creators, color: S2()},
+  ], {});
+  colChart($('#c-hotSearch'), D.hotSearch.map(r => ({n: r.uv24h || 0, date: r.term, label: r.term})), {
+    color: S1, labelMode: 'maxlast',
+    xTick: r => (r.label && r.label.length > 7 ? r.label.slice(0, 6) + '…' : r.label),
+    tipTitle: r => '热搜词「' + r.date + '」', tipName: r => '搜索 UV 24h',
+  });
+  lineChart($('#c-hotTrend'), D.hotTrend.map(r => r.date), [
+    {name: 'Top10 UV 合计', values: D.hotTrend.map(r => r.sum_uv24h), color: S1()},
+    {name: 'Top1 词 UV', values: D.hotTrend.map(r => r.top1_uv24h), color: S2()},
+  ], {});
+  hBarChart($('#c-cats'), D.cats, {color: S1});
+  colChart($('#c-qs'), D.qsHist.map(r => ({...r, date: r.label})), {
+    color: S1, labelMode: 'maxlast',
+    xTick: r => r.label, tipTitle: r => '质量分 ' + r.label, tipName: r => '游戏数',
+  });
+  renderHeat(D.heat);
+  renderCreators(D.creators);
+  renderCollected(D.collected);
+}
+renderAll();
+window.addEventListener('resize', () => { tipHide(); renderAll(); });
+</script>
+</body>
+</html>
