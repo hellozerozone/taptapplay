@@ -237,7 +237,7 @@ def main():
             updated.append((gid, games[gid], prev_games[gid]))
     L.append("")
     L.append("**内容更新 {} 款** (contentVersion 变化):".format(len(updated)))
-    for gid, g, og in sorted(updated, key=lambda x: -(heat_score(x[1], today)))[:15]:
+    for gid, g, og in sorted(updated, key=lambda x: (-(heat_score(x[1], today)), x[0]))[:15]:
         ut = g.get("updateTier") or "?"
         L.append("- {} (`{}`) 更新层级 {}{}".format(g.get("title"), gid, ut, ", qs {}→{}".format(og.get("qs"), g.get("qs")) if og.get("qs") != g.get("qs") else ""))
     if len(updated) > 15:
