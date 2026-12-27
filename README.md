@@ -79,7 +79,7 @@ gh run watch -R hellozerozone/taptapplay                     # 跟踪最新一�
 原 macOS LaunchAgent `com.zero.tapplay-tracker`（每天 09:00）已 `bootout` 并移除 plist，避免与云端任务重复采集。需要本地立即跑一次：
 
 ```bash
-./daily.sh          # 采集 + 分析 + 仪表盘（约 20–40 分钟，取决于网络）
+./daily.sh          # 采集 + 分析 + 仪表盘（约 15 分钟，取决于网络）
 open reports/dashboard.html
 ```
 
@@ -98,6 +98,7 @@ TAPPlay/
 ├── daily.sh              # 本地手动入口（采集 + 分析 + 仪表盘）
 ├── .github/workflows/daily.yml   # ★ 云端每日定时任务（GitHub Actions）
 ├── docs/index.html       # ★ GitHub Pages 发布页（dashboard.html 副本，每日自动更新）
+├── deploy/com.zero.tapplay-tracker.plist  # 已停用的旧本机 LaunchAgent（仅存档，未加载）
 ├── data/
 │   ├── snapshots/YYYY-MM-DD.json.gz  # 每日精简快照（入库）
 │   ├── activity_history.jsonl        # ★ 每日活跃度指标（总量 + 每日新增 + 增长榜，入库）
